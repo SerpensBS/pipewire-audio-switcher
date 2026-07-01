@@ -32,6 +32,11 @@ class ProcessExecutor {
   auto Execute(const std::filesystem::path& command,
                const std::vector<std::string>& args,
                std::chrono::milliseconds timeout) const -> std::expected<std::string, Error>;
+
+  [[nodiscard]]
+  auto ExecuteCo(const std::filesystem::path& command,
+                 const std::vector<std::string>& args,
+                 std::chrono::milliseconds timeout) const -> std::expected<std::string, Error>;
 };
 
 }  // namespace utility
