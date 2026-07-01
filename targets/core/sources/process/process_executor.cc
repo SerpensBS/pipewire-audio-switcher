@@ -21,28 +21,60 @@
 #include <boost/system/detail/generic_category.hpp>
 #include <cassert>
 #include <chrono>
+#include <coroutine>
 #include <cstdlib>
+#include <ctime>
 #include <exception>
 #include <expected>
 #include <filesystem>
 #include <future>
 #include <string>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
 namespace utility {
-auto ReadPipe(boost::asio::readable_pipe& rx_pipe, std::string& output)
-    -> boost::asio::awaitable<boost::system::error_code> {
+
+namespace {
+class Task {
+ public:
+  class promise_type {
+   public:
+    boost::system::error_code result;
+
+    auto get_return_object() -> Task {
+      return Task{std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+
+    static auto initial_suspend() -> std::suspend_never { return {}; }
+
+    static auto final_suspend() noexcept -> std::suspend_always { return {}; }
+
+    void return_value(boost::system::error_code value) { result = value; }
+
+    static void unhandled_exception() { std::terminate(); }
+  };
+
+  explicit Task(std::coroutine_handle<promise_type> handle) : handle_(handle) {}
+
+  ~Task() {
+    if (handle_) {
+      handle_.destroy();
+    }
+  }
+
+  [[nodiscard]] auto get_result() const -> boost::system::error_code {
+    return handle_.promise().result;
+  }
+
+ private:
+  std::coroutine_handle<promise_type> handle_;
+};
+}  // namespace
+
+auto ReadPipe(boost::asio::readable_pipe& rx_pipe, std::string& output) -> Task {
   boost::system::error_code rx_pipe_error_code;
-
-  co_await boost::asio::async_read(
-      rx_pipe,
-      boost::asio::dynamic_buffer(output),
-      boost::asio::transfer_all(),
-      boost::asio::redirect_error(boost::asio::use_awaitable, rx_pipe_error_code));
-
+  boost::asio::read(rx_pipe, boost::asio::dynamic_buffer(output), rx_pipe_error_code);
   co_return rx_pipe_error_code;
 }
 
@@ -50,6 +82,7 @@ auto ProcessExecutor::Execute(const std::filesystem::path& command,
                               const std::vector<std::string>& args,
                               std::chrono::milliseconds timeout) const
     -> std::expected<std::string, Error> {
+  (void)timeout;
   boost::asio::io_context ioc;
   boost::asio::readable_pipe rx_pipe{ioc};
   std::string output;
@@ -59,26 +92,19 @@ auto ProcessExecutor::Execute(const std::filesystem::path& command,
         ioc,
         command.string(),
         args,
-        boost::process::process_stdio{
-            .in = {}, .out = rx_pipe, .err = rx_pipe});  // Запускаем io_context в фоне
-    std::thread io_thread([&ioc]() -> void { ioc.run(); });
+        boost::process::process_stdio{.in = {}, .out = rx_pipe, .err = rx_pipe});
 
-    auto read_pipe_future = co_spawn(ioc, ReadPipe(rx_pipe, output), boost::asio::use_future);
+    auto read_pipe_future = ReadPipe(rx_pipe, output);
 
-    auto future_status = read_pipe_future.wait_for(timeout);
+    // auto future_status = read_pipe_future.wait_for(timeout);
 
-    if (std::future_status::timeout == future_status) {
-      process.terminate();
-      ioc.stop();
-      io_thread.join();
-      throw boost::process::system_error(std::make_error_code(std::errc::timed_out), output);
-    }
+    // if (std::future_status::timeout == future_status) {
+    //   process.terminate();
+    //   throw boost::process::system_error(std::make_error_code(std::errc::timed_out), output);
+    // }
 
     const int process_exit_code{process.wait()};
-    const auto rx_pipe_error_code = read_pipe_future.get();
-
-    ioc.stop();
-    io_thread.join();
+    const auto rx_pipe_error_code = read_pipe_future.get_result();
 
     if (EXIT_SUCCESS != process_exit_code) {
       return std::unexpected<Error>({.code = {process_exit_code, boost::system::generic_category()},
