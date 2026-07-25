@@ -4,7 +4,7 @@
       "name": "Debug Program",
       "type": "codelldb",
       "request": "launch",
-      "program": "${workspaceFolder}/build/${input:buildType}/${workspaceFolderBasename}",
+      "program": "${workspaceFolder}/build/debug/targets/cli/${workspaceFolderBasename}",
       "args": [],
       "stopAtEntry": false,
       "cwd": "${workspaceFolder}",
