@@ -17,6 +17,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES CXX_EXTENSIONS OFF)
 target_include_directories(${TARGET_NAME} PUBLIC ${SOURCES_DIR})
 
 # Подключаем внешние библиотеки.
+set(Boost_USE_STATIC_LIBS ON)
 include(${PROJECT_SOURCE_DIR}/cmake/external_libs.cmake)
 target_link_libraries(${TARGET_NAME} PUBLIC Boost::program_options)
 

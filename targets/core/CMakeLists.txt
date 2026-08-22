@@ -23,6 +23,7 @@ target_include_directories(
 )
 
 # Подключаем внешние библиотеки.
+set(Boost_USE_STATIC_LIBS ON)
 include(${PROJECT_SOURCE_DIR}/cmake/external_libs.cmake)
 target_link_libraries(
     ${TARGET_NAME} PRIVATE Boost::process CLI11::CLI11
